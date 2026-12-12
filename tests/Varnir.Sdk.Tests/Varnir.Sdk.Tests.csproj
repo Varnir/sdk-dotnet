@@ -1,0 +1,109 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Varnir.Sdk/Varnir.Sdk.csproj" />
+    <None Include="$(SharedPayInvoice)" Link="pay-invoice.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedPayInvoiceTenancy)" Link="pay-invoice-tenancy.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedPayInvoiceMb)" Link="pay-invoice-mb.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedRecoveryGuardian)" Link="recovery-guardian.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    The golden vectors are generated from the TypeScript client and shared by
+    every port. They are copied in from the Python SDK at build time rather
+    than duplicated here: two copies would drift, and the whole point of this
+    file is that all implementations are pinned to ONE set of bytes.
+
+    Regenerate them with the command in the SDK's README.md. (It is
+    not repeated here: an XML comment cannot contain a double hyphen, so the
+    pnpm filter flag cannot be written inside one.)
+  -->
+  <PropertyGroup>
+    <SharedVectors>$(MSBuildProjectDirectory)/../../vectors/core.json</SharedVectors>
+    <SharedRequestVectors>$(MSBuildProjectDirectory)/../../vectors/requests.json</SharedRequestVectors>
+    <SharedResultVectors>$(MSBuildProjectDirectory)/../../vectors/results.json</SharedResultVectors>
+    <SharedFailoverVectors>$(MSBuildProjectDirectory)/../../vectors/failover.json</SharedFailoverVectors>
+    <SharedReadbackVectors>$(MSBuildProjectDirectory)/../../vectors/readback.json</SharedReadbackVectors>
+    <SharedBitcoin>$(MSBuildProjectDirectory)/../../vectors/bitcoin.json</SharedBitcoin>
+    <SharedAddresses>$(MSBuildProjectDirectory)/../../vectors/addresses.json</SharedAddresses>
+    <SharedTenantTag>$(MSBuildProjectDirectory)/../../vectors/tenant-tag.json</SharedTenantTag>
+    <SharedDepositFee>$(MSBuildProjectDirectory)/../../vectors/deposit-fee.json</SharedDepositFee>
+    <SharedInvoices>$(MSBuildProjectDirectory)/../../vectors/invoices.json</SharedInvoices>
+    <SharedInvoicesFollowups>$(MSBuildProjectDirectory)/../../vectors/invoices-followups.json</SharedInvoicesFollowups>
+    <SharedPayInvoice>$(MSBuildProjectDirectory)/../../vectors/pay-invoice.json</SharedPayInvoice>
+    <SharedPayInvoiceTenancy>$(MSBuildProjectDirectory)/../../vectors/pay-invoice-tenancy.json</SharedPayInvoiceTenancy>
+    <SharedPayInvoiceMb>$(MSBuildProjectDirectory)/../../vectors/pay-invoice-mb.json</SharedPayInvoiceMb>
+    <SharedRecoveryGuardian>$(MSBuildProjectDirectory)/../../vectors/recovery-guardian.json</SharedRecoveryGuardian>
+    <SharedNetworks>$(MSBuildProjectDirectory)/../../vectors/networks.json</SharedNetworks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(SharedVectors)" Link="core.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedRequestVectors)" Link="requests.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedResultVectors)" Link="results.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedFailoverVectors)" Link="failover.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedReadbackVectors)" Link="readback.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedNetworks)" Link="networks.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedBitcoin)" Link="bitcoin.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedAddresses)" Link="addresses.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedTenantTag)" Link="tenant-tag.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedDepositFee)" Link="deposit-fee.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedInvoices)" Link="invoices.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SharedInvoicesFollowups)" Link="invoices-followups.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    Fail loudly rather than run a conformance suite against nothing: a missing
+    vector file would otherwise show up as a passing test that checked zero
+    cases, which is worse than no suite at all.
+  -->
+  <Target Name="RequireSharedVectors" BeforeTargets="Build">
+    <Error Condition="!Exists('$(SharedVectors)')"
+           Text="Shared vectors missing at $(SharedVectors). They are generated from the TypeScript client - see the comment in this .csproj." />
+    <Error Condition="!Exists('$(SharedRequestVectors)')"
+           Text="Shared request vectors missing at $(SharedRequestVectors). They are generated from the TypeScript client - see the comment in this .csproj." />
+    <Error Condition="!Exists('$(SharedResultVectors)')"
+           Text="Shared result vectors missing at $(SharedResultVectors). generate-results.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedFailoverVectors)')"
+           Text="Shared failover vectors missing at $(SharedFailoverVectors). They are generated from the TypeScript client - see the comment in this .csproj." />
+    <Error Condition="!Exists('$(SharedReadbackVectors)')"
+           Text="Shared readback vectors missing at $(SharedReadbackVectors). generate-readback.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedAddresses)')"
+           Text="Shared address vectors missing at $(SharedAddresses). generate-addresses.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedBitcoin)')"
+           Text="Shared bitcoin vectors missing at $(SharedBitcoin). generate-bitcoin.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedTenantTag)')"
+           Text="Shared tenant-tag vectors missing at $(SharedTenantTag). generate-tenant-tag.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedDepositFee)')"
+           Text="Shared deposit-fee vectors missing at $(SharedDepositFee). generate-deposit-fee.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedInvoices)')"
+           Text="Shared invoice vectors missing at $(SharedInvoices). generate-invoices.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedInvoicesFollowups)')"
+           Text="Shared invoice follow-up vectors missing at $(SharedInvoicesFollowups). generate-invoices-followups.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedPayInvoice)')"
+           Text="Shared pay-invoice vectors missing at $(SharedPayInvoice). generate-pay-invoice.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedPayInvoiceTenancy)')"
+           Text="Shared tenancy pay-invoice vectors missing at $(SharedPayInvoiceTenancy). generate-pay-invoice-tenancy.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedPayInvoiceMb)')"
+           Text="Shared M-B pay-invoice vectors missing at $(SharedPayInvoiceMb). generate-pay-invoice-mb.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedRecoveryGuardian)')"
+           Text="Shared recovery vectors missing at $(SharedRecoveryGuardian). generate-recovery-guardian.ts writes them - see the Python SDK's tests/vectors." />
+    <Error Condition="!Exists('$(SharedNetworks)')"
+           Text="Shared network registry missing at $(SharedNetworks). generate.ts writes it - see the comment in this .csproj." />
+  </Target>
+
+</Project>

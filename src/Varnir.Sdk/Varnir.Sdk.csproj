@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Matching upstream's reach: netstandard2.0 keeps .NET Framework, Unity
+         and Mono consumers working, which is most of the C# estate that talks
+         to a ledger. -->
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <PackageId>Varnir.Sdk</PackageId>
+    <Version>0.10.0</Version>
+    <Authors>Varnir</Authors>
+    <Description>Varnir SDK for .NET: amounts, network codes, error codes, signing and transaction building, byte-identical to the TypeScript reference client.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://docs.varnir.site/sdk/dotnet</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Varnir/sdk-dotnet</RepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The tests construct model types directly to exercise derivations such
+         as key roles against stake/label combinations that a fixture stream
+         would only reach indirectly. Those constructors stay internal on the
+         public surface: a caller builds these by reading the ledger, never by
+         hand. -->
+    <InternalsVisibleTo Include="Varnir.Sdk.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Canonical JSON, post-quantum signing and transaction submission. NOT
+         reimplemented here - see the README for why a second byte-exact
+         serialiser is a liability rather than independence.
+
+         Since 2.2.0 this also covers CLASSICAL secp256k1 signing, with RFC
+         6979 and low-S normalisation - so Signing.cs delegates rather than
+         carrying a second byte-exact signer.
+
+         BouncyCastle.Cryptography arrives transitively with this, and is still
+         referenced explicitly: Signing.cs uses it for the one thing upstream
+         does not offer, deriving a public key from a private one. Relying on a
+         transitive gift there would break on an upstream dependency change,
+         and it would break as a wrong-bytes failure. -->
+    <PackageReference Include="Activeledger.SDK" Version="2.4.0" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The network registry the chain table reads (Networks.cs), embedded
+         straight from the shared vectors rather than copied: generate.ts
+         writes it from @varnir/network-codes, next to core.json. -->
+    <EmbeddedResource Include="../../vectors/networks.json" LogicalName="Varnir.Sdk.networks.json" Link="networks.json" />
+  </ItemGroup>
+
+</Project>
