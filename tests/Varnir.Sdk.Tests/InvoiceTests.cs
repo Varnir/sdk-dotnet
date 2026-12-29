@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -167,6 +168,53 @@ namespace Varnir.Sdk.Tests
             Assert.Equal(sent[0].Body, sent[1].Body);
             Assert.Equal("INV1", invoice.Id);
             Assert.Equal(new[] { "WNILE" }, invoice.Wallets!.Select(w => w.Id).ToArray());
+        }
+
+        [Fact]
+        public async Task An_invoice_request_lost_after_the_wallets_were_assigned_names_the_wallet()
+        {
+            var http = new FakeHttp(request => request.RequestUri!.ToString().Contains("/api/invoices")
+                ? throw new HttpRequestException("simulated transport failure")
+                : Answer(request));
+            using var client = http.Client(identity: Identity, privateKey: TestKey);
+            var e = await Assert.ThrowsAsync<VarnirException>(
+                () => client.CreateScannerInvoiceAsync(new NewInvoiceWallets(new[] { "niles" }), "x", "1"));
+            Assert.Equal(VarnirErrorCode.NodeUnreachable, e.Code);
+            Assert.False(e.IsRetryable);
+            Assert.Equal("WNILE", e.WalletId);
+        }
+
+        [Fact]
+        public async Task An_answer_with_no_invoice_in_it_names_the_wallet()
+        {
+            var http = new FakeHttp(request => request.RequestUri!.ToString().Contains("/api/invoices")
+                ? (HttpStatusCode.OK, "{}")
+                : Answer(request));
+            using var client = http.Client(identity: Identity, privateKey: TestKey);
+            var e = await Assert.ThrowsAsync<VarnirException>(
+                () => client.CreateScannerInvoiceAsync(new NewInvoiceWallets(new[] { "niles" }), "x", "1"));
+            Assert.False(e.IsRetryable);
+            Assert.Equal("WNILE", e.WalletId);
+        }
+
+        [Fact]
+        public async Task Cancelling_while_the_wallet_index_lags_names_the_wallet()
+        {
+            using var cancel = new System.Threading.CancellationTokenSource();
+            var http = new FakeHttp(request =>
+            {
+                if (!request.RequestUri!.ToString().Contains("/api/invoices")) return Answer(request);
+                cancel.CancelAfter(50);
+                return (HttpStatusCode.BadRequest, NotIndexed);
+            });
+            using var client = http.Client(identity: Identity, privateKey: TestKey);
+            client.InvoiceWalletRetryDelay = System.TimeSpan.FromSeconds(30);
+            var e = await Assert.ThrowsAsync<VarnirException>(
+                () => client.CreateScannerInvoiceAsync(new NewInvoiceWallets(new[] { "niles" }), "x", "1", ct: cancel.Token));
+            Assert.Equal(VarnirErrorCode.OutcomeUnknown, e.Code);
+            Assert.False(e.IsRetryable);
+            Assert.Equal("WNILE", e.WalletId);
+            Assert.IsAssignableFrom<System.OperationCanceledException>(e.InnerException);
         }
 
         [Fact]

@@ -1936,6 +1936,12 @@ namespace Varnir.Sdk
             {
                 // Already onboarded. The id was derivable all along.
             }
+            catch (VarnirException exception)
+            {
+                // Onboarding the same key again returns the identity it already made.
+                exception.RepeatSafe(true);
+                throw;
+            }
             return Identity;
         }
     }

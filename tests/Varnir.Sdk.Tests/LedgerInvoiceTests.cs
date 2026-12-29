@@ -1622,14 +1622,14 @@ namespace Varnir.Sdk.Tests
         }
 
         [Fact]
-        public async Task M1_a_claimed_wallet_that_stays_invisible_is_retryable_by_wallet_id_never_claimed_again()
+        public async Task M1_a_claimed_wallet_that_stays_invisible_is_not_retryable_and_names_the_wallet()
         {
             var w = new InvoiceWorld();
             w.LagOwner[W3] = 99;
             var e = await Fails(Create(w, newWallet: true));
             Assert.Equal(VarnirErrorCode.OutcomeUnknown, e.Code);
             Assert.Equal(W3, e.WalletId);
-            Assert.True(e.IsRetryable);
+            Assert.False(e.IsRetryable);
             Assert.Empty(w.Sent);
             Assert.Equal(new[] { "niles" }, w.Claimed);
             w.LagOwner.Clear();

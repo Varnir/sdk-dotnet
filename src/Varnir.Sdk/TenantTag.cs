@@ -1148,8 +1148,8 @@ namespace Varnir.Sdk
         /// The shape a member's self-tagged transfer is sent in (chain-client
         /// <c>feeBoundShape</c>), from the gateway-shape tx
         /// <see cref="BuildMembershipTransfer"/> returns, the fee quoted at build
-        /// time and the caller's OPTIONAL cap (smallest unit; optional by Adam's
-        /// decision of 2026-11-30, HIGHLY RECOMMENDED: pass the fee the user was
+        /// time and the caller's OPTIONAL cap (smallest unit; optional,
+        /// HIGHLY RECOMMENDED: pass the fee the user was
         /// shown). The ledger: no cap, the send processes (refused if the fee is above 3% of the amount, and refused right after a fee rise until a cap is
         /// signed); fee &lt;= cap, it processes; fee &gt; cap, it fails. A cap:
         /// the tagged form, <c>maxFee</c> = the cap; below the quote, or not a

@@ -404,7 +404,6 @@ namespace Varnir.Sdk
                         + SignedNote(plan) + " Retry with WalletId set to it: never claim again.")
                     {
                         WalletId = cand.Id,
-                        RetryableOverride = true,
                     };
                 }
             }
@@ -738,8 +737,20 @@ namespace Varnir.Sdk
             catch (VarnirException e)
             {
                 // This call claimed a wallet: say which, so the caller can look at it (and pass it as WalletId).
-                if (claimedIds.Count > 0 && e.WalletId is null) e.WalletId = claimedIds[claimedIds.Count - 1];
+                // The same call again would claim another.
+                if (claimedIds.Count > 0)
+                {
+                    e.WalletId ??= claimedIds[claimedIds.Count - 1];
+                    e.RetryableOverride = false;
+                }
+                // The retry token makes the same call safe to repeat: it finds the first call's invoice, and never
+                // claims again.
+                if (hasToken) e.RepeatSafe(true);
                 throw;
+            }
+            catch (OperationCanceledException cancelled) when (claimedIds.Count > 0)
+            {
+                throw CancelledAfterClaim(claimedIds[claimedIds.Count - 1], cancelled);
             }
         }
 

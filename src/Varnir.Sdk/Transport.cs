@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -57,14 +59,86 @@ namespace Varnir.Sdk
         /// refusing a duplicate or a now-stale stream position - the money
         /// may already have moved. A caller must then treat the outcome as
         /// unknown, not as a clean refusal it can edit and retry.
+        /// Also true, with no transport failure, for an answer that does not
+        /// say whether the transaction committed: "Result not confirmed",
+        /// "Transaction Expired", "Transaction Exists", "Could not check
+        /// whether ...", no commits with no errors, or a reply with no
+        /// <c>$summary</c>.
         /// </summary>
         public bool AfterTransportFailure { get; }
 
-        internal LedgerRejectionException(string message, JsonElement raw, bool afterTransportFailure = false)
+        /// <summary>
+        /// The transaction to look up, when an undecided answer names it (the
+        /// new umid when the node resent it under one). Not finding it does
+        /// not prove that nothing committed.
+        /// </summary>
+        public string? Umid { get; }
+
+        /// <summary>
+        /// Every error the node gave, in its order. The message is one of them.
+        /// </summary>
+        public IReadOnlyList<string> LedgerErrors { get; }
+
+        internal LedgerRejectionException(
+            string message, JsonElement raw, bool afterTransportFailure = false,
+            string? umid = null, IReadOnlyList<string>? ledgerErrors = null)
             : base(Errors.ClassifyRejectionMessage(message), message)
         {
             Raw = raw;
             AfterTransportFailure = afterTransportFailure;
+            Umid = umid;
+            LedgerErrors = ledgerErrors ?? new[] { message };
+        }
+
+        // The entry node's own answers that do not decide the transaction.
+        // Anchored: a contract's refusal that merely quotes one of them is
+        // still a refusal.
+        private static readonly Regex NotConfirmed = new Regex(@"^Result not confirmed\b");
+        private static readonly Regex Undecided = new Regex(
+            @"^(Transaction (Expired|Exists)\b|Could not check whether [0-9a-f]{64} was already accepted\b)");
+        private static readonly Regex StreamNameExists = new Regex(
+            "Stream Name Exists", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The umid an undecided answer names: the one the node resent the
+        /// transaction under when it says so.
+        /// </summary>
+        private static string? UmidNamed(string error)
+        {
+            var resent = Regex.Match(error, @"\(resent as ([0-9a-f]{64})\)\z");
+            if (resent.Success) return resent.Groups[1].Value;
+            var named = Regex.Match(error, "[0-9a-f]{64}");
+            return named.Success ? named.Value : null;
+        }
+
+        /// <summary>The rejection for a node's answer in which nothing committed.</summary>
+        /// <remarks>
+        /// Every error is read: an undecided one is the message wherever it is
+        /// in the list, so the code is never that of the refusal beside it (a
+        /// caller would act on that). The one exception is onboarding's "Stream
+        /// Name Exists": that name is taken whatever became of this transaction.
+        /// </remarks>
+        internal static LedgerRejectionException Of(JsonElement answer, bool hadTransportFailure)
+        {
+            var summary = Json.Object(answer, "$summary");
+            var errors = Json.Array(summary, "errors").Select(Json.AsText).ToList();
+            var undecided = errors.Find(NotConfirmed.IsMatch) ?? errors.Find(Undecided.IsMatch);
+            if (undecided != null)
+            {
+                return new LedgerRejectionException(
+                    errors.Find(StreamNameExists.IsMatch) ?? undecided, answer, true, UmidNamed(undecided), errors);
+            }
+
+            if (errors.Count > 0)
+            {
+                return new LedgerRejectionException(errors[0], answer, hadTransportFailure, null, errors);
+            }
+
+            var text = answer.GetRawText();
+            var said = summary.ValueKind == JsonValueKind.Object
+                ? "the ledger answered no commits and no errors"
+                : $"the node answered without a result ({(text.Length > 200 ? text.Substring(0, 200) : text)})";
+            return new LedgerRejectionException(said + ": the outcome is unknown", answer, true);
         }
     }
 
@@ -370,23 +444,9 @@ namespace Varnir.Sdk
                 // rather than waiting for the rest - so the test is `commit > 0`,
                 // never `commit == total`.
                 var summary = Json.Object(parsed, "$summary");
-                var committed = Json.Int(summary, "commit") > 0;
-                var errors = Json.Array(summary, "errors");
-
-                if (!committed && errors.Count > 0)
+                if (Json.Int(summary, "commit") <= 0)
                 {
-                    throw new LedgerRejectionException(Json.AsText(errors[0]), parsed, hadTransportFailure);
-                }
-
-                if (!committed)
-                {
-                    // No commit and no error is not a shape the ledger is known
-                    // to produce; refusing to guess is better than reporting a
-                    // payment either way. This is an answer (not a transport
-                    // failure), so the loop stops here too.
-                    throw new VarnirException(
-                        VarnirErrorCode.ContractRejected,
-                        "the ledger neither committed nor reported an error: " + summary);
+                    throw LedgerRejectionException.Of(parsed, hadTransportFailure);
                 }
 
                 // Errors on a COMMITTED transaction are left in place for a
@@ -398,7 +458,11 @@ namespace Varnir.Sdk
             throw new VarnirException(
                 VarnirErrorCode.NodeUnreachable,
                 $"none of the {nodes.Count} chain nodes answered. Last transport error: {lastTransportError?.Message}",
-                innerException: lastTransportError);
+                innerException: lastTransportError)
+            {
+                // Any of them may have committed it and lost the reply.
+                RetryableOverride = !hadTransportFailure,
+            };
         }
 
         /// <summary>
@@ -413,11 +477,10 @@ namespace Varnir.Sdk
         /// signed bytes are sent again after a jittered wait, at most
         /// <paramref name="attempts"/> times in all, then the refusal is thrown
         /// as it is. Resending is safe: a refused transaction did not commit,
-        /// and the ledger dedupes a resend of one that did by umid. A refusal
-        /// after a transport failure is never retried (the earlier node may
-        /// have committed it), and "Transaction Exists" on a RESEND is thrown
-        /// as <see cref="LedgerRejectionException.AfterTransportFailure"/>
-        /// true: an unknown outcome, never a clean refusal.
+        /// and the ledger dedupes a resend of one that did by umid. An unknown
+        /// outcome (<see cref="LedgerRejectionException.AfterTransportFailure"/>,
+        /// which includes "Transaction Exists") is never retried: a node may
+        /// have committed it.
         /// </remarks>
         public async Task<JsonElement> SendToStreamNodeAsync(
             IReadOnlyList<string> nodes, string signedBody, string entryLabel,
@@ -434,11 +497,6 @@ namespace Varnir.Sdk
                 }
                 catch (LedgerRejectionException e)
                 {
-                    if (attempt > 1 && e.Message.Contains("Transaction Exists"))
-                    {
-                        throw new LedgerRejectionException(e.Message, e.Raw, true);
-                    }
-
                     var retry = !e.AfterTransportFailure && EntryNode.IsLockRefusal(e.Message) && attempt < attempts;
                     if (!retry) throw;
 

@@ -2,6 +2,59 @@
 
 ## Unreleased
 
+### Fixed: a write that nobody answered no longer says it is safe to call again (2026-12-29)
+
+`NodeUnreachable` had `IsRetryable` true for reads and writes alike. After a write, a node may have committed it and lost the reply,
+and calling again signs a new transaction, so an app that trusted the flag could pay twice. The code is the same, but
+`IsRetryable` is now false when a transaction, an order or a scanner invoice was sent and nobody answered. **If you retry on
+`IsRetryable`, check your balance or the ledger before you send a write again.**
+
+- Still true: reads, failures before anything was sent, `OnboardAsync`, `LeaveTenantAsync`, and `CreateInvoiceAsync` with a retry token
+  (`FixedExpireAt`). Repeating those is safe.
+- An error raised after the call claimed a wallet is never retryable, and `WalletId` names the wallet. Use it: the same call
+  again claims another. This now covers `CreateScannerInvoiceAsync` with new wallets.
+- `CreateScannerInvoiceAsync`: when the scanner does not answer, the error is `NodeUnreachable`. It was an `HttpRequestException`.
+- `CreateInvoiceAsync` and `CreateScannerInvoiceAsync`: a cancellation after the claim is now a `VarnirException` with code `OutcomeUnknown`; the `OperationCanceledException` is its `InnerException`. So the error can name the wallet.
+- `PostOrderAsync`: when none accepts and any gateway does not answer, the error is `NodeUnreachable`, `IsRetryable` false, because that
+  gateway may have booked the order. It was `PlanLimit` or `TreasuryGated` if another gateway answered that. A 5xx with a JSON body no longer
+  counts as an accepted order.
+  - The message says that the order may be resting and to check your open orders first. The refusal of another gateway, `PlanLimit` or `TreasuryGated`, is its `InnerException`.
+- `PlaceOrderAsync`: when one gateway asks for approval and another does not answer, the same signed order is raised for approval, as when all of
+  them ask. If the proposal is refused, you get the `PostOrderAsync` error, because the order may still be resting.
+- `FillOrderAsync`: when the ledger accepts the fill but returns no transaction id, the error is `OutcomeUnknown`. It was
+  `ContractRejected`.
+
+### Fixed: `MarketOrderAsync` could fill a second order after a lost reply (2026-12-29)
+
+If a node took the fill and its reply was lost, the next node can refuse the same fill as already filled. `MarketOrderAsync`
+read that as someone else's fill and filled the next order too, so the buyer could pay twice. It now stops with that
+`LedgerRejectionException`, `AfterTransportFailure` set to `true`. **Check your balance or the ledger before you try again.** A clean "already
+filled" still moves on to the next order.
+
+### Fixed: answers that do not say a transaction failed are now an unknown outcome (2026-12-29)
+
+`Transport.SendToAnyNodeAsync`, and every client method that sends through it, now gives a `LedgerRejectionException` with
+`AfterTransportFailure` set to true for these answers. They looked like clean refusals, so an app could send a payment twice.
+
+- `Result not confirmed, check <umid> before sending this transaction again`, which a coming Activeledger release adds as the
+  last error. Every error is read now, not only the first.
+- `Transaction Expired`: a node can answer it after an attempt that committed.
+- `Transaction Exists` and `Could not check whether <umid> was already accepted`: the same bytes were accepted before, or the
+  node could not tell.
+- No commits and no errors, or a reply with no `$summary` (an HTTP 500 `{error}`).
+
+`Umid` is the transaction to look up when the answer names one, and `LedgerErrors` is every error the node gave. When an
+answer is undecided, the message is the undecided error, and the code follows it. The SDK never sends the transaction again
+after such an answer. **Check the ledger before you do:** not finding the umid does not prove that nothing committed.
+
+An answer with no commits and no errors was a plain `VarnirException`.
+
+### Changed: `Activeledger.SDK` 2.7.0 (2026-12-26)
+
+Up from 2.4.0. Canonical JSON is stricter: an integer that would not keep its value as a JavaScript number (past 2^53,
+unless a double holds it exactly) is refused before signing. Send such a value as a string; every amount this SDK
+takes already is one.
+
 ### Removed (breaking): a guardian's withdraw is no longer offered (2026-12-07)
 
 `WithdrawRecoveryApprovalAsync` and the `SocialRecovery.WithdrawInput` builder are removed from the public surface (port of the chain-client change). Varnir.Recovery keeps its

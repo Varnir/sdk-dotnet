@@ -396,8 +396,8 @@ namespace Varnir.Sdk
 
             var response = await SubmitAsync(tx, Identity, false, ct).ConfigureAwait(false);
             return Json.Str(response, "$umid") ?? throw new VarnirException(
-                VarnirErrorCode.ContractRejected,
-                "the ledger accepted the fill but returned no transaction id to track it by.");
+                VarnirErrorCode.OutcomeUnknown,
+                "The ledger accepted the fill but returned no transaction id to track it by.");
         }
 
         /// <summary>
@@ -540,6 +540,7 @@ namespace Varnir.Sdk
 
             var failures = new List<string>();
             var posted = 0;
+            var unanswered = false;
             VarnirException? planLimited = null;
             VarnirException? gated = null;
 
@@ -550,7 +551,8 @@ namespace Varnir.Sdk
                     var answer = await _transport
                         .GatewayPostAsync(new[] { gateway }, "/order", body, ct)
                         .ConfigureAwait(false);
-                    if (answer.ValueKind == JsonValueKind.Object && Json.StrictStr(answer, "status") == "fail")
+                    var status = answer.ValueKind == JsonValueKind.Object ? Json.StrictStr(answer, "status") : null;
+                    if (status == "fail")
                     {
                         // The gateway's open-orders plan cap (minigate order-plan-gate.ts).
                         var planRefusal = PlanLimits.Parse(answer);
@@ -569,11 +571,18 @@ namespace Varnir.Sdk
                         throw new VarnirException(
                             VarnirErrorCode.ContractRejected, Json.StrictStr(answer, "error") ?? "order rejected");
                     }
+                    if (status != "ok")
+                    {
+                        // A 5xx with a JSON body, say: the gateway behind it may have booked the order.
+                        throw new VarnirException(
+                            VarnirErrorCode.NodeUnreachable, "the gateway gave no readable answer");
+                    }
                     posted++;
                 }
                 catch (VarnirException exception)
                 {
                     failures.Add($"{gateway}: {exception.Message}");
+                    if (exception.Code == VarnirErrorCode.NodeUnreachable) unanswered = true;
                     if (exception.Code == VarnirErrorCode.PlanLimit && planLimited is null) planLimited = exception;
                     if (exception.Code == VarnirErrorCode.TreasuryGated && gated is null) gated = exception;
                 }
@@ -581,12 +590,20 @@ namespace Varnir.Sdk
 
             if (posted == 0)
             {
-                // A refusal that names a reason the caller can act on outranks "nobody answered".
-                if (planLimited != null) throw planLimited;
-                if (gated != null) throw gated;
+                // A gateway that did not answer may have booked the order, so a
+                // refusal from another is the answer only when every one refused.
+                var refusal = planLimited ?? gated;
+                if (!unanswered && refusal != null) throw refusal;
                 throw new VarnirException(
                     VarnirErrorCode.NodeUnreachable,
-                    $"no gateway accepted the order: {string.Join("; ", failures)}");
+                    (unanswered
+                        ? "the order may be resting: not every gateway answered. Check your open orders before placing it again. "
+                        : "no gateway accepted the order: ") + string.Join("; ", failures),
+                    innerException: refusal)
+                {
+                    // One of them may have booked it; placing it again signs a second order.
+                    RetryableOverride = failures.Count == 0,
+                };
             }
         }
 
@@ -787,13 +804,17 @@ namespace Varnir.Sdk
                         fillGive.ToString(CultureInfo.InvariantCulture),
                         (budget - fillWant).ToString(CultureInfo.InvariantCulture));
                 }
-                catch (VarnirException exception) when (exception.Code == VarnirErrorCode.AlreadySettled)
+                catch (VarnirException exception) when (
+                    exception.Code == VarnirErrorCode.AlreadySettled
+                    && !(exception is LedgerRejectionException { AfterTransportFailure: true }))
                 {
                     // This order was consumed between the book read and the fill
                     // - the gateway's book can lag the on-ledger marker, and the
                     // live matcher may settle a resting maker first. Try the next
                     // best crossing maker rather than failing the whole market
-                    // order. Any OTHER error is real and propagates.
+                    // order. Any OTHER error is real and propagates, and so does
+                    // this one after a lost reply: it can be OUR fill that settled
+                    // the order, and the next order would be a second payment.
                     sawRaced = true;
                 }
             }

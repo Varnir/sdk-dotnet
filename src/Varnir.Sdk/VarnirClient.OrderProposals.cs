@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -107,6 +108,21 @@ namespace Varnir.Sdk
             catch (VarnirException error) when (error.Code == VarnirErrorCode.TreasuryGated)
             {
                 return await SubmitOrderProposalAsync(signed, ct).ConfigureAwait(false);
+            }
+            catch (VarnirException error) when (error.InnerException is VarnirException { Code: VarnirErrorCode.TreasuryGated })
+            {
+                // One gateway asked for approval and another did not answer. The proposal names the
+                // same order, so it settles once whatever that one booked.
+                try
+                {
+                    return await SubmitOrderProposalAsync(signed, ct).ConfigureAwait(false);
+                }
+                catch (VarnirException proposal) when (proposal.Code != VarnirErrorCode.OutcomeUnknown)
+                {
+                    // A refused proposal does not settle whether the order is on a book.
+                    ExceptionDispatchInfo.Capture(error).Throw();
+                    throw;
+                }
             }
             return new PlacedOrder(signed, "posted");
         }

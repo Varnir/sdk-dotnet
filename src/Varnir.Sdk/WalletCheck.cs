@@ -53,7 +53,7 @@ namespace Varnir.Sdk
 
         /// <summary>
         /// Retryable here means "retry with the same ref (or after the wait)": the ref makes the
-        /// resend safe. <see cref="VarnirException.IsRetryable"/>'s own rule is about resending signed bytes.
+        /// resend safe. <see cref="VarnirException.IsRetryable"/>'s own rule is about calls that carry no ref.
         /// </summary>
         public override bool IsRetryable => Retry == WalletCheckRetry.SameRef || Retry == WalletCheckRetry.Later;
 

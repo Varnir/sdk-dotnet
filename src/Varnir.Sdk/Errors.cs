@@ -43,7 +43,10 @@ namespace Varnir.Sdk
         /// <summary>The request was malformed.</summary>
         Validation,
 
-        /// <summary>No node answered. The only blindly retryable code.</summary>
+        /// <summary>
+        /// No node answered. Safe to call again only when
+        /// <see cref="VarnirException.IsRetryable"/> is true: a submitted write may have committed.
+        /// </summary>
         NodeUnreachable,
 
         /// <summary>A key's per-transaction cap was exceeded.</summary>
@@ -257,25 +260,34 @@ namespace Varnir.Sdk
         public bool IsPolicy { get; }
 
         /// <summary>
-        /// True only for <see cref="VarnirErrorCode.NodeUnreachable"/>. A node
-        /// did not answer and another might; everything else is either terminal
-        /// or needs the caller to change something first.
+        /// True when the same call may be made again without checking anything:
+        /// <see cref="VarnirErrorCode.NodeUnreachable"/> from a read, or before
+        /// anything was sent. Everything else is either terminal or needs the
+        /// caller to change something first.
         /// </summary>
         /// <remarks>
-        /// Note in particular that retrying a failed send rebuilds it with a
-        /// fresh expiry and so a fresh umid, which is a second payment rather
-        /// than a retry - see the core contract, section 7.
+        /// False on <see cref="VarnirErrorCode.NodeUnreachable"/> from a submitted
+        /// write: a node may have committed it and lost the reply, and calling
+        /// again signs a new transaction, which can pay twice - see the core
+        /// contract, section 7.
         /// </remarks>
         public virtual bool IsRetryable => RetryableOverride ?? Code == VarnirErrorCode.NodeUnreachable;
 
         /// <summary>
-        /// Set by the SDK where a code that is not blindly retryable is, here,
-        /// safe to retry: a call that claimed a wallet the nodes have not applied
-        /// yet (<see cref="VarnirErrorCode.OutcomeUnknown"/> carrying
-        /// <see cref="WalletId"/>: retry with that wallet, never claim again). That
-        /// retry must pass <c>WalletId</c>: calling again as before claims another wallet.
+        /// Set by the SDK where the code alone does not decide
+        /// <see cref="IsRetryable"/>: false for a write nobody answered or a call
+        /// that has already claimed a wallet.
         /// </summary>
         internal bool? RetryableOverride { get; set; }
+
+        /// <summary>
+        /// Sets <see cref="IsRetryable"/> on a transport failure, for the callers
+        /// that know whether repeating the call is safe. Any other error is unchanged.
+        /// </summary>
+        internal void RepeatSafe(bool safe)
+        {
+            if (Code == VarnirErrorCode.NodeUnreachable) RetryableOverride = safe;
+        }
 
         /// <summary>
         /// The next free invoice amount (raw units), set ONLY by the SDK where it

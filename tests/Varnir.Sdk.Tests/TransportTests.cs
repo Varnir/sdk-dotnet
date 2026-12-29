@@ -85,9 +85,10 @@ namespace Varnir.Sdk.Tests
             var http = FakeHttp.Always(NeitherCommitNorError);
             using var transport = new Transport(new HttpClient(http));
 
-            var exception = await Assert.ThrowsAsync<VarnirException>(
+            var exception = await Assert.ThrowsAsync<LedgerRejectionException>(
                 () => transport.SendToAnyNodeAsync(Nodes, "{}"));
             Assert.Equal(VarnirErrorCode.ContractRejected, exception.Code);
+            Assert.True(exception.AfterTransportFailure);
         }
 
         [Fact]
@@ -125,7 +126,7 @@ namespace Varnir.Sdk.Tests
         }
 
         [Fact]
-        public async Task Every_host_down_is_NODE_UNREACHABLE_and_retryable()
+        public async Task Every_host_down_on_a_submit_is_NODE_UNREACHABLE_and_not_retryable()
         {
             var http = FakeHttp.DownExcept(CommitClean, "node");
             using var transport = new Transport(new HttpClient(http));
@@ -134,10 +135,9 @@ namespace Varnir.Sdk.Tests
                 () => transport.SendToAnyNodeAsync(Nodes, "{}"));
 
             Assert.Equal(VarnirErrorCode.NodeUnreachable, exception.Code);
-            // The only blindly retryable code - a node did not answer and
-            // another might. NB a caller-level retry of a SEND must reuse the
-            // fixed expiry, or it is a second payment rather than a retry.
-            Assert.True(exception.IsRetryable);
+            // A node may have committed it and lost the reply: calling again
+            // signs a new transaction, which is a second payment.
+            Assert.False(exception.IsRetryable);
         }
 
         [Fact]
@@ -315,8 +315,9 @@ namespace Varnir.Sdk.Tests
             var http = FirstThen(HttpStatusCode.ServiceUnavailable, StoreDown);
             using var transport = new Transport(new HttpClient(http));
 
-            await Assert.ThrowsAsync<VarnirException>(() => transport.SendToAnyNodeAsync(Nodes, "{}"));
+            var exception = await Assert.ThrowsAsync<LedgerRejectionException>(() => transport.SendToAnyNodeAsync(Nodes, "{}"));
 
+            Assert.True(exception.AfterTransportFailure);
             Assert.Single(http.Requests);
         }
     }

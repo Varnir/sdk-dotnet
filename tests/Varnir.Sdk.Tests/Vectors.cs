@@ -57,6 +57,7 @@ namespace Varnir.Sdk.Tests
 
         /// <summary>The node-failover cases from <c>failover.json</c> (afterTransportFailure).</summary>
         internal static JsonElement FailoverCases => FailoverRoot.Value.GetProperty("cases");
+        internal static JsonElement MarketOrderCases => FailoverRoot.Value.GetProperty("marketOrders");
 
         /// <summary>The read-after-write cases from <c>readback.json</c> (OUTCOME_UNKNOWN).</summary>
         internal static JsonElement ReadbackCases => ReadbackRoot.Value.GetProperty("cases");

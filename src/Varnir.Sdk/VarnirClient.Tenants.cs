@@ -107,6 +107,12 @@ namespace Varnir.Sdk
                 // Varnir.Tenants runLeave's exact words for "no record at all".
                 return new TenantLeave(null, true);
             }
+            catch (VarnirException exception)
+            {
+                // Leaving again after a leave that did land answers AlreadyLeft.
+                exception.RepeatSafe(true);
+                throw;
+            }
 
             var umid = Json.Str(response, "$umid");
             if (umid is null)

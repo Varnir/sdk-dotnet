@@ -174,12 +174,12 @@ namespace Varnir.Sdk.Tests
         }
 
         [Fact]
-        public async Task Transaction_Exists_on_a_first_send_is_an_ordinary_refusal()
+        public async Task Transaction_Exists_on_a_first_send_is_an_unknown_outcome_too()
         {
             var (transport, _, _) = Wire((_, __) => (HttpStatusCode.OK, Refusal("Transaction Exists")));
             var error = await Assert.ThrowsAsync<LedgerRejectionException>(() =>
                 transport.SendToStreamNodeAsync(NodeStub.Nodes, "{}", Id('a'), sleep: NoSleep));
-            Assert.False(error.AfterTransportFailure);
+            Assert.True(error.AfterTransportFailure);
         }
     }
 }

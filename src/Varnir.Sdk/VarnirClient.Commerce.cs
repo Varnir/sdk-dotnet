@@ -367,7 +367,38 @@ namespace Varnir.Sdk
                     && exception.Message.IndexOf(
                         "every wallet must belong to this identity", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    await Task.Delay(InvoiceWalletRetryDelay, ct).ConfigureAwait(false);
+                    try
+                    {
+                        await Task.Delay(InvoiceWalletRetryDelay, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException cancelled)
+                    {
+                        throw CancelledAfterClaim(created[0].Id, cancelled);
+                    }
+                }
+                catch (VarnirException exception)
+                {
+                    // It may have been created; the same call again creates a second one.
+                    exception.RepeatSafe(false);
+                    if (created != null) exception.WalletId = created[0].Id;
+                    throw;
+                }
+                catch (Exception exception) when (
+                    (exception is HttpRequestException || exception is OperationCanceledException)
+                    && !ct.IsCancellationRequested)
+                {
+                    throw new VarnirException(
+                        VarnirErrorCode.NodeUnreachable,
+                        $"POST /api/invoices did not answer: {exception.Message}",
+                        innerException: exception)
+                    {
+                        WalletId = created?[0].Id,
+                        RetryableOverride = false,
+                    };
+                }
+                catch (OperationCanceledException cancelled) when (created != null)
+                {
+                    throw CancelledAfterClaim(created[0].Id, cancelled);
                 }
             }
 
@@ -377,11 +408,29 @@ namespace Varnir.Sdk
             {
                 throw new VarnirException(
                     VarnirErrorCode.ContractRejected,
-                    "the invoice was accepted but came back without an id or URL.");
+                    "the invoice was accepted but came back without an id or URL.")
+                {
+                    WalletId = created?[0].Id,
+                };
             }
 
             return new VarnirInvoice(id, path, Config.ApiBaseUrl.TrimEnd('/') + path, created);
         }
+
+        /// <summary>
+        /// A cancellation after the call had claimed a wallet. Not a bare
+        /// <see cref="OperationCanceledException"/>, which could not name the wallet;
+        /// the cancellation is the inner exception.
+        /// </summary>
+        private static VarnirException CancelledAfterClaim(string walletId, OperationCanceledException cancelled) =>
+            new VarnirException(
+                VarnirErrorCode.OutcomeUnknown,
+                $"Cancelled after wallet {walletId} was assigned; the invoice may or may not have been created. "
+                + "The wallet is yours: use it, do not claim another.",
+                innerException: cancelled)
+            {
+                WalletId = walletId,
+            };
 
         /// <summary>
         /// The fresh wallets for an invoice: one per distinct chain, all

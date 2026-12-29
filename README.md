@@ -80,7 +80,7 @@ codes as every other Varnir SDK.
 
 ### The Activeledger dependency
 
-`Activeledger.SDK` 2.4.0 comes from nuget.org. `nuget.config` names nuget.org
+`Activeledger.SDK` 2.7.0 comes from nuget.org. `nuget.config` names nuget.org
 as the only source, with `<clear />` so a machine-level config cannot inject
 another one.
 
@@ -172,6 +172,18 @@ A cancelled or expired `CancellationToken` during the read-back also ends in
 `InnerException` rather than escaping bare — the transaction already
 committed, and reading it as a timeout to retry would pay twice. See
 [the error taxonomy](https://docs.varnir.site/sdk/core-contract#6-error-taxonomy).
+
+## When to call again: `IsRetryable`
+
+`IsRetryable` on an error means the same call may be made again without checking
+anything. It is true on `NodeUnreachable` from a read, or before anything was
+sent. It is false when a write was submitted and nobody answered: a node may
+have committed it, and calling again signs a new transaction, which can pay
+twice. Check your balance or the ledger first. Three writes stay `true`,
+because repeating them is safe: `OnboardAsync`, `LeaveTenantAsync`, and
+`CreateInvoiceAsync` with a retry token (`FixedExpireAt`). An error raised after the
+call claimed a wallet is never retryable and names it in `WalletId`: use that
+wallet, do not claim another.
 
 ## Payout speed on `SendAsync`
 
@@ -275,9 +287,9 @@ token cannot be retried this way: if every node fails on its submit (or one
 refuses after another timed out) it is `OutcomeUnknown` ("may or may not have
 landed"), never a retryable `NodeUnreachable`. Check `ListInvoicesAsync` and the
 wallet's open invoices; do not call again blindly (in `NextFree` mode that makes
-a second invoice at the next amount). One `OutcomeUnknown` is retryable: a
-freshly claimed wallet the nodes have not applied yet carries `WalletId` and
-`IsRetryable`; retry with `WalletId`, never claim again. A token already in the past only looks
+a second invoice at the next amount). A freshly claimed wallet the nodes have not
+applied yet is `OutcomeUnknown` with `WalletId` and `IsRetryable` false: call again with
+that `WalletId`, never claim again. A token already in the past only looks
 (nothing is signed); a miss is `OutcomeUnknown` until 25 minutes and a minute
 after the token, then `NotFound`. If the call claimed a wallet before failing,
 `exception.WalletId` names it: pass it as `WalletId` on the retry.

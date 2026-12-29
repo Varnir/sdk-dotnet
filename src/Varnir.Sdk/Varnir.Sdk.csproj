@@ -43,7 +43,7 @@
          does not offer, deriving a public key from a private one. Relying on a
          transitive gift there would break on an upstream dependency change,
          and it would break as a wrong-bytes failure. -->
-    <PackageReference Include="Activeledger.SDK" Version="2.4.0" />
+    <PackageReference Include="Activeledger.SDK" Version="2.7.0" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
   </ItemGroup>
 
