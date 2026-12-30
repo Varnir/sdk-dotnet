@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed: `AddKeyAsync` refuses the identity's own owner key (2026-12-30)
+
+Adding a key that is already attached replaces it on the ledger, so adding the owner's own key, in any role, would have
+left the identity with no owner and nothing able to re-key it. It is now a `Validation` error for every role, not only
+when `Expire` is set, and nothing is sent.
+
 ### Fixed: a write that nobody answered no longer says it is safe to call again (2026-12-29)
 
 `NodeUnreachable` had `IsRetryable` true for reads and writes alike. After a write, a node may have committed it and lost the reply,

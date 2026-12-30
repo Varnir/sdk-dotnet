@@ -120,6 +120,36 @@ namespace Varnir.Sdk.Tests
             Assert.Contains("owner key", exception.Message);
         }
 
+        [Theory]
+        [InlineData(KeyRole.Proposer)]
+        [InlineData(KeyRole.Dual)]
+        [InlineData(KeyRole.Verifier)]
+        [InlineData(KeyRole.ReadOnly)]
+        [InlineData(KeyRole.OffLedger)]
+        public async Task The_owner_key_cannot_be_added_again(KeyRole role)
+        {
+            // Adding an attached key REPLACES it, so this would leave the
+            // identity with no owner. The key it was computed from is the
+            // owner's, and so is the key that signs the change.
+            var signer = Signing.PublicKeyForPrivateKey(TestKey);
+            foreach (var (identity, publicKey) in new[]
+            {
+                (OwnerIdentity, OwnerKey),
+                ("id0", signer),
+                ("id0", signer.Substring(2).ToUpperInvariant()),
+            })
+            {
+                var http = FakeHttp.ByPath(("/", @"{""$umid"":""u1"",""$summary"":{""commit"":1}}"));
+                using var client = http.Client(identity: identity, privateKey: TestKey);
+                var exception = await Assert.ThrowsAsync<VarnirException>(
+                    () => client.AddKeyAsync(new AddKeyOptions { PublicKey = publicKey, Role = role }));
+
+                Assert.Equal(VarnirErrorCode.Validation, exception.Code);
+                Assert.Contains("own stake-100 owner key", exception.Message);
+                Assert.Empty(http.Requests);
+            }
+        }
+
         [Fact]
         public async Task Expiring_the_last_permanent_key_is_refused()
         {
