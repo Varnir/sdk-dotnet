@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme-header-dark.png">
+  <img alt="Varnir" src="assets/readme-header-light.png">
+</picture>
+
 # `Varnir.Sdk` — the Varnir SDK for .NET
 
 The C# sibling of [`@varnir/chain-client`][ts], [`varnir` for Python][py],
